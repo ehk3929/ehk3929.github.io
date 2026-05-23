@@ -19,8 +19,8 @@ import os, sys, tempfile
 from pathlib import Path
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-HTML = os.path.join(BASE, 'html', 'portfolio_김의현_v2.6.4.html')
-PDF_OUT = os.path.join(BASE, 'pdf', 'portfolio_김의현_v2.6.4.pdf')
+HTML = os.path.join(BASE, 'html', 'portfolio_김의현_v4.0.5.html')
+PDF_OUT = os.path.join(BASE, 'pdf', 'portfolio_김의현_v4.0.5.pdf')
 os.makedirs(os.path.dirname(PDF_OUT), exist_ok=True)
 PAGE_HEIGHT_PX = 1810
 VIEWPORT_W = 1280
@@ -34,33 +34,56 @@ try:
 except ImportError:
     sys.exit("❌ 의존성 미설치: pip install playwright pypdf && playwright install chromium")
 
-# nav 항목과 매칭되는 섹션 ID (HTML과 일치)
+# nav 항목과 매칭되는 섹션 ID (HTML과 일치) — v4.0.5
 SECTIONS = [
-    {'nav_idx': 0, 'sec_id': 'about'},     # 01 About
+    {'nav_idx': 0, 'sec_id': 'position'},  # 01 Positioning
     {'nav_idx': 1, 'sec_id': 'summary'},   # 02 Executive Summary
-    {'nav_idx': 2, 'sec_id': 'track'},     # 03 Track Record
-    {'nav_idx': 3, 'sec_id': 'work'},      # 04 Recent Work
-    {'nav_idx': 4, 'sec_id': 'why'},       # 05 Why This Move
-    {'nav_idx': 5, 'sec_id': 'commit'},    # 06 Commitment
-    {'nav_idx': 6, 'sec_id': 'contact'},   # 07 Contact
+    {'nav_idx': 2, 'sec_id': 'fit'},       # 03 What I Can Build
+    {'nav_idx': 3, 'sec_id': 'track'},     # 04 Track Record
+    {'nav_idx': 4, 'sec_id': 'sales'},     # 05 Sales Track
+    {'nav_idx': 5, 'sec_id': 'stack'},     # 06 AI Operating Stack
+    {'nav_idx': 6, 'sec_id': 'work'},      # 07 Proof
+    {'nav_idx': 7, 'sec_id': 'commit'},    # 08 Commitment
 ]
 
 with sync_playwright() as p:
     browser = p.chromium.launch()
-    page = browser.new_page(viewport={'width': VIEWPORT_W, 'height': 900})
+    page = browser.new_page(viewport={'width': VIEWPORT_W, 'height': PAGE_HEIGHT_PX})
     # ★ 페이지 스크립트 실행 전 미리 주입: KPI 카운트업 옵저버 skip
     page.add_init_script("""
         document.addEventListener('DOMContentLoaded', () => {
             document.querySelectorAll('.kpi-num').forEach(el => el.dataset.animated = 'true');
+            // v4.0.5: .count-up + data-target 구조 카운트업 즉시 완료
+            document.querySelectorAll('.count-up').forEach(el => {
+                const t = parseInt(el.dataset.target, 10);
+                if (!isNaN(t)) {
+                    el.textContent = t.toLocaleString('en-US');
+                    el.dataset.animated = 'true';
+                }
+            });
         });
     """)
-    page.goto(Path(HTML).as_uri(), wait_until='networkidle')
+    # CDN(jsdelivr Pretendard) 차단 시 DOMContentLoaded 가 영원히 블록 → commit 으로 즉시 진행
+    page.goto(Path(HTML).as_uri(), wait_until='commit', timeout=15000)
+    # DOM 파싱 완료 best-effort 대기
+    try:
+        page.wait_for_load_state('domcontentloaded', timeout=10000)
+    except Exception:
+        pass
+    page.wait_for_timeout(3000)  # 인라인 스크립트(reveal/countup setup) 실행 여유
     page.emulate_media(media='screen')
 
     # lazy-load + reveal 즉시 표시
     page.evaluate("""() => {
         // PDF 전용: KPI 카운트업 즉시 완료 처리 (라이브 웹에는 영향 없음)
         document.querySelectorAll('.kpi-num').forEach(el => el.dataset.animated = 'true');
+        document.querySelectorAll('.count-up').forEach(el => {
+            const t = parseInt(el.dataset.target, 10);
+            if (!isNaN(t)) {
+                el.textContent = t.toLocaleString('en-US');
+                el.dataset.animated = 'true';
+            }
+        });
         document.querySelectorAll('img[loading="lazy"]').forEach(i => i.loading='eager');
         document.querySelectorAll('.reveal').forEach(el => el.classList.add('revealed'));
     }""")
@@ -84,8 +107,48 @@ with sync_playwright() as p:
             ])
         )
     )""")
-    page.wait_for_load_state('networkidle')
+    try:
+        page.wait_for_load_state('networkidle', timeout=15000)
+    except Exception:
+        pass  # CDN/iframe never idles — image-wait above already covered actual content
     page.wait_for_timeout(1500)
+
+    # ★ LAYOUT_RULES.md 기반 v4.0.5 페이지 분할 규칙 (screen 모드에서도 강제)
+    # v4.0.5 @media print 블록의 `section{page-break-inside:avoid}` 가 빈 페이지 유발 위험
+    # screen 모드라 print 블록이 fire 안 되지만, 명시적 override + !important 로 안전 확보
+    page.evaluate("""() => {
+        const s = document.createElement('style');
+        s.textContent = `
+            /* 큰 단위(section)는 자유 흐름 — 빈 페이지 방지 */
+            section {
+                page-break-inside: auto !important;
+                break-inside: auto !important;
+            }
+            /* 진짜 잘리면 안 되는 것만 보호 — 나머지는 자유 흐름 */
+            .timeline .row,
+            .promise-card {
+                page-break-inside: avoid !important;
+                break-inside: avoid !important;
+            }
+        `;
+        document.head.appendChild(s);
+    }""")
+
+    # ★ PDF 전용: main padding 압축 (콘텐츠 외곽 빈 공간 제거)
+    page.evaluate("""() => {
+        const s = document.createElement('style');
+        s.textContent = `
+            main {
+                margin-left: 280px !important;
+                max-width: none !important;
+                padding: 32px 48px 40px !important;
+            }
+            aside {
+                padding: 32px 28px !important;
+            }
+        `;
+        document.head.appendChild(s);
+    }""")
 
     # PDF 전용: 간격 압축 + closing break 규칙 완화 (HTML 파일 무수정)
     page.evaluate("""() => {
@@ -117,6 +180,28 @@ with sync_playwright() as p:
             .closing-quote { padding: 14px 20px !important; margin-bottom: 14px !important; }
             .closing-final { padding: 12px 0 !important; margin: 12px 0 !important; }
             .signature { margin-top: 16px !important; padding-top: 16px !important; }
+            /* closing이 마지막에 혼자 떨어지지 않게 — orphan 방지 */
+            #commit .closing-final, #commit .signature { page-break-before: avoid !important; break-before: avoid !important; }
+        `;
+        document.head.appendChild(s);
+    }""")
+
+    # ★ PDF 전용 layout — v2.6.4 fixed sidebar 패턴 모방 (grid → block + aside fixed)
+    # v4.0.5 grid layout + sticky aside가 PDF에서 사이드바 아래 큰 빈 공간 유발
+    # → v2.6.4 검증된 패턴(fixed sidebar + main margin-left)으로 강제
+    page.evaluate("""() => {
+        const s = document.createElement('style');
+        s.textContent = `
+            .wrap { display: block !important; min-height: auto !important; }
+            aside {
+                position: fixed !important;
+                top: 0 !important; left: 0 !important;
+                width: 280px !important; height: 100vh !important;
+            }
+            main {
+                margin-left: 280px !important;
+                max-width: none !important;
+            }
         `;
         document.head.appendChild(s);
     }""")
@@ -140,6 +225,7 @@ with sync_playwright() as p:
     info = page.evaluate(measure_js, SECTIONS)
     positions = info['positions']
     total_h = info['total_h']
+
     # ★ 수학 계산 대신 Chromium 실제 페이지 수 사용
     # page-break-inside:avoid 등으로 Chromium이 추가 페이지를 만들 수 있음
     with tempfile.TemporaryDirectory() as _probe_dir:
@@ -153,11 +239,23 @@ with sync_playwright() as p:
             display_header_footer=False,
             margin={'top':'0','bottom':'0','left':'0','right':'0'},
         )
-        total_pages = len(PdfReader(_probe_pdf).pages)
+        total_pages_raw = len(PdfReader(_probe_pdf).pages)
+
+        # ★ Chromium PDF 픽셀 반올림 버그로 인한 빈 페이지 탐지 (참조: puppeteer GH #2278)
+        # 콘텐츠 높이가 PDF 페이지 높이 정수배 직전에서 끊기면 마지막에 빈 페이지 생성됨
+        # 콘텐츠가 차지하는 마지막 Y < (total_pages-1) * PAGE_HEIGHT_PX → 마지막 페이지 빈 페이지
+        content_bottom = total_h  # 9315
+        last_real_page = (content_bottom + PAGE_HEIGHT_PX - 1) // PAGE_HEIGHT_PX  # ceil
+        if total_pages_raw > last_real_page:
+            print(f'⚠️ 빈 페이지 감지: Chromium {total_pages_raw}쪽 생성 → 실제 콘텐츠 {last_real_page}쪽 → 초과분 자동 제거')
+            total_pages = last_real_page
+        else:
+            total_pages = total_pages_raw
 
     # 페이지별 active nav 결정 — "페이지 내 픽셀 점유 최대 섹션"
-    nav_labels = ['01 About', '02 Exec Summary', '03 Track Record',
-                  '04 Recent Work', '05 Why', '06 Commitment', '07 Contact']
+    nav_labels = ['01 Positioning', '02 Exec Summary', '03 What I Can Build',
+                  '04 Track Record', '05 Sales Track', '06 AI Op Stack',
+                  '07 Proof', '08 Commitment']
     page_to_nav = []
     for pg in range(total_pages):
         page_start = pg * PAGE_HEIGHT_PX
@@ -191,7 +289,7 @@ with sync_playwright() as p:
 
     # 페이지별로 active 설정 → 해당 1쪽만 PDF로 추출 → 병합
     set_active_js = """(idx) => {
-        document.querySelectorAll('.sb-nav a').forEach((a, i) => {
+        document.querySelectorAll('aside nav a').forEach((a, i) => {
             if (i === idx) a.classList.add('active');
             else a.classList.remove('active');
         });
