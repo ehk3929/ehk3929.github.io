@@ -65,9 +65,35 @@ with sync_playwright() as p:
     )""")
     page.wait_for_timeout(1500)
 
+    # ★ @page A4 + @media print 규칙 동적 제거 (페이지 콘텐츠 영역 좁힘 원인)
+    page.evaluate("""() => {
+        for (const sheet of Array.from(document.styleSheets)) {
+            try {
+                const rules = sheet.cssRules || sheet.rules;
+                if (!rules) continue;
+                // 뒤에서부터 제거 (인덱스 안 깨짐)
+                for (let i = rules.length - 1; i >= 0; i--) {
+                    const r = rules[i];
+                    if (r.type === CSSRule.PAGE_RULE) {
+                        sheet.deleteRule(i);
+                    } else if (r.type === CSSRule.MEDIA_RULE && r.media && r.media.mediaText.includes('print')) {
+                        sheet.deleteRule(i);
+                    }
+                }
+            } catch (e) {}
+        }
+    }""")
+
+    # ★ HTML에 footer 직접 추가 (page.pdf의 header/footer margin 회피)
+    page.evaluate(f"""() => {{
+        const footer = document.createElement('a');
+        footer.href = '{FOOTER_URL}';
+        footer.textContent = '{FOOTER_URL}';
+        footer.style.cssText = 'position:fixed;bottom:8px;right:24px;font-size:9px;color:#888;text-decoration:none;letter-spacing:0.04em;font-family:sans-serif;z-index:9999;';
+        document.body.appendChild(footer);
+    }}""")
+
     # PDF 전용 CSS 주입 — 사이드바 absolute + body 전체 stretch
-    # (Chromium PDF의 fixed 결함 우회: absolute는 body 좌표에 박혀 모든 페이지에 영역 표시)
-    # nav active 변경 없이 한 번에 PDF 생성
     page.evaluate(f"""() => {{
         const s = document.createElement('style');
         s.textContent = `
@@ -121,23 +147,15 @@ with sync_playwright() as p:
     }}""")
     page.wait_for_timeout(500)
 
-    # PDF 생성 — vector, footer URL 포함
-    footer_html = (
-        '<div style="font-size:9px;color:#888;width:100%;text-align:right;'
-        'padding:0 24px 6px;font-family:sans-serif;letter-spacing:0.04em;">'
-        f'<a href="{FOOTER_URL}" style="color:#888;text-decoration:none;">{FOOTER_URL}</a>'
-        '</div>'
-    )
+    # PDF 생성 — vector, header/footer 영역 제거 (margin 모두 0)
     page.pdf(
         path=PDF_OUT,
         width=f'{PAGE_W}px',
         height=f'{PAGE_H}px',
         print_background=True,
         prefer_css_page_size=False,
-        display_header_footer=True,
-        header_template='<span></span>',
-        footer_template=footer_html,
-        margin={'top':'0', 'bottom':'24px', 'left':'0', 'right':'0'},
+        display_header_footer=False,
+        margin={'top':'0', 'bottom':'0', 'left':'0', 'right':'0'},
     )
     browser.close()
 
