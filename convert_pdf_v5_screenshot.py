@@ -46,7 +46,7 @@ CARD_SELECTORS = ', '.join([
 
 from playwright.sync_api import sync_playwright
 from PIL import Image, ImageDraw
-SIDEBAR_W = 260
+SIDEBAR_W = 280
 
 with sync_playwright() as p:
     browser = p.chromium.launch()
