@@ -4,9 +4,10 @@
   - vector PDF: 텍스트 selectable, 유튜브 링크 클릭 가능
   - footer 우측 하단: https://ehk3929.github.io/
   - 페이지 분할: page-break-inside:avoid
-  - 사이드바: nav active 별로 PNG 8장 캡처 → 페이지마다 body background swap
+  - 사이드바: nav active 별로 PNG 8장 캡처 → <img> absolute로 페이지마다 배치
+    └ background-image swap은 Chromium paint 캐싱으로 작동 안 함 검증 후 변경
     └ trade-off: 사이드바 텍스트 selectable 불가, 시각 일관성 + 페이지별 active nav 동시 충족
-  - convert_pdf_v5_vector.py, convert_pdf_v5.py 등은 보존
+  - .mini b 줄바꿈: inline style setProperty important 강제 (HTML CSS nowrap 무효화 회피)
 """
 import os, base64, tempfile
 from pathlib import Path
@@ -20,16 +21,15 @@ PAGE_W = 1280
 PAGE_H = 1810
 FOOTER_URL = 'https://ehk3929.github.io/'
 
-# v5.3 nav 항목과 매칭되는 섹션 ID (HTML L1100~1107 확인)
 SECTIONS = [
-    {'nav_idx': 0, 'sec_id': 'position'},  # 01 Positioning
-    {'nav_idx': 1, 'sec_id': 'summary'},   # 02 Executive Summary
-    {'nav_idx': 2, 'sec_id': 'fit'},       # 03 What I Can Build
-    {'nav_idx': 3, 'sec_id': 'track'},     # 04 Track Record
-    {'nav_idx': 4, 'sec_id': 'sales'},     # 05 Sales Track
-    {'nav_idx': 5, 'sec_id': 'stack'},     # 06 AI Operating Stack
-    {'nav_idx': 6, 'sec_id': 'work'},      # 07 Proof
-    {'nav_idx': 7, 'sec_id': 'commit'},    # 08 Commitment
+    {'nav_idx': 0, 'sec_id': 'position'},
+    {'nav_idx': 1, 'sec_id': 'summary'},
+    {'nav_idx': 2, 'sec_id': 'fit'},
+    {'nav_idx': 3, 'sec_id': 'track'},
+    {'nav_idx': 4, 'sec_id': 'sales'},
+    {'nav_idx': 5, 'sec_id': 'stack'},
+    {'nav_idx': 6, 'sec_id': 'work'},
+    {'nav_idx': 7, 'sec_id': 'commit'},
 ]
 NAV_LABELS = [
     '01 Positioning', '02 Executive Summary', '03 What I Can Build',
@@ -38,7 +38,7 @@ NAV_LABELS = [
 ]
 
 from playwright.sync_api import sync_playwright
-from pypdf import PdfReader, PdfWriter
+from pypdf import PdfReader
 
 with sync_playwright() as p:
     browser = p.chromium.launch()
@@ -65,7 +65,6 @@ with sync_playwright() as p:
         document.querySelectorAll('img[loading="lazy"]').forEach(i => i.loading='eager');
         document.querySelectorAll('.reveal').forEach(el => el.classList.add('revealed'));
     }""")
-    # scroll for lazy-load
     page.evaluate("""async () => {
         const total = document.documentElement.scrollHeight;
         for (let y=0; y<total; y+=window.innerHeight) {
@@ -102,6 +101,30 @@ with sync_playwright() as p:
         }
     }""")
 
+    # ★ Fix #1: .mini b + .metric-box b 줄바꿈 차단
+    #   - HTML 진단: 페이지 5 "2,990"은 .metric-board > .metric-box (.mini 아님)
+    #   - 양쪽 컴포넌트 모두 nowrap + word-break keep-all 강제
+    page.evaluate("""() => {
+        const stat_b = document.querySelectorAll('.mini b, .metric-box b');
+        stat_b.forEach(el => {
+            el.style.setProperty('white-space', 'nowrap', 'important');
+            el.style.setProperty('word-break', 'keep-all', 'important');
+            el.style.setProperty('overflow-wrap', 'normal', 'important');
+            el.style.setProperty('line-break', 'strict', 'important');
+        });
+        // 그리드 셀이 최소 너비를 깎지 않도록 (4자리 콤마 숫자 공간 확보)
+        document.querySelectorAll('.mini-kpis').forEach(el => {
+            el.style.setProperty('grid-template-columns', 'repeat(4, minmax(0, 1fr))', 'important');
+        });
+        document.querySelectorAll('.metric-board').forEach(el => {
+            el.style.setProperty('grid-template-columns', 'repeat(4, minmax(0, 1fr))', 'important');
+        });
+        document.querySelectorAll('.mini, .metric-box').forEach(el => {
+            el.style.setProperty('min-width', '0', 'important');
+            el.style.setProperty('overflow', 'visible', 'important');
+        });
+    }""")
+
     # HTML에 footer 직접 추가
     page.evaluate(f"""() => {{
         const footer = document.createElement('a');
@@ -111,7 +134,7 @@ with sync_playwright() as p:
         document.body.appendChild(footer);
     }}""")
 
-    # ★ nav active 별로 사이드바 PNG 8장 캡처 (페이지별 swap용)
+    # ★ 사이드바 active별 PNG 8장 캡처 (페이지별 swap용)
     set_active_js = """(idx) => {
         document.querySelectorAll('.sb-nav a').forEach((a, i) => {
             if (i === idx) a.classList.add('active');
@@ -128,8 +151,8 @@ with sync_playwright() as p:
         sidebar_data_urls.append(f'data:image/png;base64,{b64}')
     print(f"[sidebar] captured {len(sidebar_data_urls)} PNGs (one per nav active state)")
 
-    # 측정용 기본 사이드바 (idx=0)로 초기 background 설정 + 페이지 분할 보호 CSS
-    page.evaluate(r"""(args) => {
+    # 페이지 분할 보호 CSS 주입 (사이드바 background는 사용 안 함 - img 방식으로 대체)
+    page.evaluate(r"""() => {
         const s = document.createElement('style');
         s.id = 'pdf-layout-css';
         s.textContent = `
@@ -139,40 +162,42 @@ with sync_playwright() as p:
                 position: relative !important;
                 orphans: 5;
                 widows: 5;
-                background-image: url('${args.sidebarUrl}') !important;
-                background-repeat: repeat-y !important;
-                background-size: 280px ${args.pageH}px !important;
-                background-position: 0 0 !important;
                 background-color: var(--bg, #ffffff) !important;
             }
             main, .main {
                 margin-left: 280px !important;
                 padding: 32px 56px 64px !important;
             }
-            /* 원본 사이드바 숨김 (background로 대체) */
+            /* 원본 사이드바 숨김 (img 클론으로 대체) */
             aside.sidebar, .sidebar {
                 visibility: hidden !important;
                 pointer-events: none !important;
             }
-            /* 카드/박스 페이지 경계 보호 — v5.0 공통 + v5.3 신규 컴포넌트 */
+            /* 사이드바 클론 img - 각 페이지마다 absolute 배치 */
+            img.pdf-sidebar-clone {
+                display: block !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                border: 0 !important;
+            }
+            /* 카드/박스 페이지 경계 보호 */
             .vc, .vc-card, .video-card, .image-card, .proof-card,
             .kpi, .fit-item, .sales-row, .stack .box, .timeline .row,
             .work-item, .p-row, .promise, .promise-card,
             .closing-final, .signature, .client-list,
             .hero-grid, .kpis,
             .mi-block, .mi-grid-3, .mi-grid-4, .mi-grid-5, .mi-pattern,
-            /* v5.3 신규 */
             .info-card, .info-grid-3,
             .capability-tile, .capability-grid,
             .criteria-item, .criteria-list,
             .exec-step, .exec-flow, .exec-map,
             .panel, .panel-soft,
             .timeline,
-            .sales-track {
+            .sales-track,
+            .mini-kpis {
                 page-break-inside: avoid !important;
                 break-inside: avoid !important;
             }
-            /* 섹션·인포그래픽 헤더 → 다음 본문과 같은 페이지에 머무름 */
             .section-head, .section-no, .section-num, .section-title, .work-top,
             h2, .sub, .mi-block .mi-label, .mi-block .mi-title,
             .muted-mini, .cap-no, .sales-head {
@@ -190,10 +215,10 @@ with sync_playwright() as p:
             }
         `;
         document.head.appendChild(s);
-    }""", {'sidebarUrl': sidebar_data_urls[0], 'pageH': PAGE_H})
+    }""")
     page.wait_for_timeout(300)
 
-    # 섹션 Y 위치 + 높이 측정
+    # 섹션 Y 위치 측정
     measure_js = """(sections) => {
         const total_h = document.documentElement.scrollHeight;
         const positions = sections.map(s => {
@@ -213,7 +238,7 @@ with sync_playwright() as p:
     positions = info['positions']
     total_h = info['total_h']
 
-    # body min-height 확보 후 probe PDF로 Chromium 실제 페이지 수 결정
+    # body min-height 확보
     est_pages = max(1, -(-total_h // PAGE_H))
     page.evaluate(
         """(args) => { document.body.style.minHeight = (args.n * args.pageH) + 'px'; }""",
@@ -221,8 +246,26 @@ with sync_playwright() as p:
     )
     page.wait_for_timeout(200)
 
-    with tempfile.TemporaryDirectory() as probe_dir:
-        probe_pdf = os.path.join(probe_dir, 'probe.pdf')
+    # probe PDF로 Chromium 실제 페이지 수 + 페이지별 텍스트 추출
+    probe_dir = tempfile.mkdtemp()
+    probe_pdf = os.path.join(probe_dir, 'probe.pdf')
+    page.pdf(
+        path=probe_pdf,
+        width=f'{PAGE_W}px', height=f'{PAGE_H}px',
+        print_background=True, prefer_css_page_size=False,
+        display_header_footer=False,
+        margin={'top':'0','bottom':'0','left':'0','right':'0'},
+    )
+    probe_reader = PdfReader(probe_pdf)
+    total_pages = len(probe_reader.pages)
+
+    if total_pages > est_pages:
+        page.evaluate(
+            """(args) => { document.body.style.minHeight = (args.n * args.pageH) + 'px'; }""",
+            {'n': total_pages, 'pageH': PAGE_H}
+        )
+        page.wait_for_timeout(200)
+        probe_pdf = os.path.join(probe_dir, 'probe2.pdf')
         page.pdf(
             path=probe_pdf,
             width=f'{PAGE_W}px', height=f'{PAGE_H}px',
@@ -230,78 +273,82 @@ with sync_playwright() as p:
             display_header_footer=False,
             margin={'top':'0','bottom':'0','left':'0','right':'0'},
         )
-        total_pages = len(PdfReader(probe_pdf).pages)
+        probe_reader = PdfReader(probe_pdf)
+        total_pages = len(probe_reader.pages)
 
-    # 실제 페이지 수 > 추정이면 body 더 늘림
-    if total_pages > est_pages:
-        page.evaluate(
-            """(args) => { document.body.style.minHeight = (args.n * args.pageH) + 'px'; }""",
-            {'n': total_pages, 'pageH': PAGE_H}
-        )
-        page.wait_for_timeout(200)
-        # 재측정 1회
-        with tempfile.TemporaryDirectory() as probe_dir:
-            probe_pdf = os.path.join(probe_dir, 'probe2.pdf')
-            page.pdf(
-                path=probe_pdf,
-                width=f'{PAGE_W}px', height=f'{PAGE_H}px',
-                print_background=True, prefer_css_page_size=False,
-                display_header_footer=False,
-                margin={'top':'0','bottom':'0','left':'0','right':'0'},
-            )
-            total_pages = len(PdfReader(probe_pdf).pages)
-
-    # 페이지별 active nav 결정 — "페이지 내 픽셀 점유 최대 섹션"
+    # ★ 페이지별 active nav 결정 — probe PDF text extract에서 영문 section title 검출
+    #   text-transform:uppercase + letter-spacing으로 인해 "02 " prefix는 PDF에서 분리됨
+    #   영문 제목 키워드만 매칭 (대문자 정확 일치)
+    section_markers = [
+        (1, 'EXECUTIVE SUMMARY'),
+        (2, 'WHAT I CAN BUILD'),
+        (3, 'TRACK RECORD'),
+        (4, 'SALES TRACK'),
+        (5, 'AI OPERATING STACK'),
+        (6, '— PROOF'),
+        (7, '— COMMITMENT'),
+    ]
     page_to_nav = []
+    current_nav = 0
     for pg in range(total_pages):
-        page_start = pg * PAGE_H
-        page_end   = page_start + PAGE_H
-        best_nav, best_overlap, fallback_nav = 0, -1, 0
-        for sp in positions:
-            if sp['y'] is None:
-                continue
-            sec_y, sec_end = sp['y'], sp['y'] + max(sp.get('h', 0), 1)
-            overlap = max(0, min(sec_end, page_end) - max(sec_y, page_start))
-            if sec_y <= page_start:
-                fallback_nav = sp['nav_idx']
-            if overlap > best_overlap:
-                best_overlap = overlap
-                best_nav = sp['nav_idx']
-        if best_overlap <= 0:
-            best_nav = fallback_nav
-        page_to_nav.append(best_nav)
+        try:
+            text = probe_reader.pages[pg].extract_text() or ''
+        except Exception:
+            text = ''
+        # 페이지 상단 첫 매칭 마커가 새 active. 페이지 안 마커 없으면 이전 유지.
+        # 페이지 1은 "EXECUTIVE PORTFOLIO" 가 헤더에 있는데 "EXECUTIVE SUMMARY"와 다름 → 정확 매칭.
+        new_nav = None
+        for nav_idx, marker in section_markers:
+            if marker in text:
+                new_nav = nav_idx  # 마지막 매칭(페이지 후반)이 그 페이지 종료 시점 active
+        if new_nav is not None:
+            current_nav = new_nav
+        page_to_nav.append(current_nav)
+
+    # cleanup probe_dir
+    try:
+        import shutil
+        shutil.rmtree(probe_dir, ignore_errors=True)
+    except Exception:
+        pass
 
     print(f"[probe] document height: {total_h}px → Chromium 실제 {total_pages}쪽")
     for i, idx in enumerate(page_to_nav, 1):
         print(f"  p{i}: nav[{idx}] = {NAV_LABELS[idx]}")
 
-    # 페이지별로 background 사이드바 swap → 해당 1쪽만 PDF 추출 → 병합
-    swap_bg_js = """(url) => {
-        document.body.style.backgroundImage = `url('${url}')`;
-    }"""
+    # ★ Fix #2: 페이지마다 사이드바 PNG <img>를 absolute로 배치 (background swap 폐기)
+    page.evaluate("""(args) => {
+        const { pages, urls, pageMap, pageH } = args;
+        // 기존 클론 제거 (재실행 안전)
+        document.querySelectorAll('img.pdf-sidebar-clone').forEach(e => e.remove());
+        for (let i = 0; i < pages; i++) {
+            const navIdx = pageMap[i];
+            const img = document.createElement('img');
+            img.src = urls[navIdx];
+            img.className = 'pdf-sidebar-clone';
+            // inline + setProperty important: 외부 CSS specificity 모두 override
+            img.style.setProperty('position', 'absolute', 'important');
+            img.style.setProperty('top', (i * pageH) + 'px', 'important');
+            img.style.setProperty('left', '0', 'important');
+            img.style.setProperty('width', '280px', 'important');
+            img.style.setProperty('height', pageH + 'px', 'important');
+            img.style.setProperty('z-index', '50', 'important');
+            img.style.setProperty('pointer-events', 'none', 'important');
+            img.style.setProperty('visibility', 'visible', 'important');
+            img.style.setProperty('display', 'block', 'important');
+            document.body.appendChild(img);
+        }
+    }""", {'pages': total_pages, 'urls': sidebar_data_urls, 'pageMap': page_to_nav, 'pageH': PAGE_H})
+    page.wait_for_timeout(300)
 
-    pdf_files = []
-    with tempfile.TemporaryDirectory() as tmpdir:
-        for pg, nav_idx in enumerate(page_to_nav):
-            page.evaluate(swap_bg_js, sidebar_data_urls[nav_idx])
-            page.wait_for_timeout(50)
-            tmp_pdf = os.path.join(tmpdir, f'page_{pg+1}.pdf')
-            page.pdf(
-                path=tmp_pdf,
-                width=f'{PAGE_W}px', height=f'{PAGE_H}px',
-                print_background=True, prefer_css_page_size=False,
-                display_header_footer=False,
-                margin={'top':'0','bottom':'0','left':'0','right':'0'},
-                page_ranges=str(pg + 1),
-            )
-            pdf_files.append(tmp_pdf)
-
-        writer = PdfWriter()
-        for f in pdf_files:
-            for src_page in PdfReader(f).pages:
-                writer.add_page(src_page)
-        with open(PDF_OUT, 'wb') as out:
-            writer.write(out)
+    # 최종 PDF 생성 (단일 호출)
+    page.pdf(
+        path=PDF_OUT,
+        width=f'{PAGE_W}px', height=f'{PAGE_H}px',
+        print_background=True, prefer_css_page_size=False,
+        display_header_footer=False,
+        margin={'top':'0','bottom':'0','left':'0','right':'0'},
+    )
 
     browser.close()
 
