@@ -1084,6 +1084,70 @@ section, .work-block, .promise {
   .criteria-item,.lens-item{grid-template-columns:1fr}
   .exec-step:after,.pattern-step:after,.road-step:after{display:none}
 }
+
+/* ================================================================
+   v5.5.0 MOBILE RESPONSIVE — 마지막에 append 되어 source-order로 우선.
+   적용 범위 ≤900px → PDF(1280px screen 캡처)와 데스크톱(≥901px)은 불변.
+   @media print / @page 블록은 일절 건드리지 않음. (위쪽 350·869 PDF override
+   .sidebar{position:fixed!important}/.main{margin-left:280px!important} 를
+   ≤900px 에서만 !important + source-order 로 무력화.)
+   ================================================================ */
+@media (max-width:900px){
+  /* 가로 스크롤 차단 */
+  html, body{ overflow-x:hidden !important; }
+
+  /* 사이드바: position:fixed 해제 → 상단 가로 헤더 */
+  .sidebar{
+    position:relative !important; top:auto !important; left:auto !important;
+    width:100% !important; height:auto !important;
+    padding:22px 20px !important;
+    border-right:none !important;
+    border-bottom:1px solid rgba(255,255,255,0.12) !important;
+    z-index:auto !important;
+  }
+  .sb-nav{ flex-direction:row !important; flex-wrap:wrap !important; gap:6px 14px !important; margin-top:14px !important; }
+  .sb-nav a{ padding:4px 0 !important; border-left:none !important; padding-left:0 !important; margin-left:0 !important; font-size:12.5px !important; }
+  .sb-nav .sb-num{ display:none !important; }
+  /* 연락처(이메일·전화)는 채용/투자처용으로 모바일에서도 노출 유지 */
+  .sb-foot{ display:flex !important; flex-wrap:wrap !important; gap:6px 18px !important; margin-top:12px !important; }
+
+  /* 메인: 좌측 280px 여백 제거 → 풀폭 1단 */
+  .main{
+    margin-left:0 !important; margin-right:0 !important;
+    max-width:100% !important; width:auto !important;
+    padding:28px 18px 72px !important;
+  }
+
+  /* 히어로: 인라인 grid-template-columns 무력화 → 세로 1단 */
+  .hero-grid{ grid-template-columns:1fr !important; gap:26px !important; }
+  .hero-photo{ width:180px !important; height:240px !important; }
+  .hero-meta{ gap:14px 28px !important; }
+
+  /* absolute 방향 화살표(right:-10px) 가로 넘침 방지 */
+  .exec-step:after, .pattern-step:after, .road-step:after{ display:none !important; }
+
+  /* 이미지 넘침 방지 */
+  .main img{ max-width:100% !important; }
+}
+
+/* 초소형(≤560px): 남은 멀티컬럼 그리드를 전부 1단으로 + 타이포 축소 */
+@media (max-width:560px){
+  .kpi-grid, .metrics, .row, .fit, .stack, .promise-grid,
+  .info-grid-3, .info-grid-4, .capability-grid, .milestone-strip,
+  .pattern-flow, .metric-board, .roadmap, .exec-flow, .exec-map,
+  .proof-snapshot, .stack-diagram,
+  .mini-kpis, .platform-preview, .image-proof,
+  .visual-proof, .visual-proof.related, .atico-gallery, .gallery,
+  .criteria-item, .lens-item, .t-row, .chapter-block, .p-row{
+    grid-template-columns:1fr !important;
+  }
+  .kpi{ border-right:none !important; }
+  .metric{ border-right:none !important; }
+  .stack-core{ width:100% !important; height:auto !important; border-radius:24px !important; }
+  .hero-title{ font-size:34px !important; }
+  .kpi-num{ font-size:38px !important; }
+  .section-title{ font-size:26px !important; }
+}
 </style>
 </head>
 <body>
