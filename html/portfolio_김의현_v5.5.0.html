@@ -2,7 +2,7 @@
 
 <html lang="ko"><head>
 <meta charset="utf-8"/>
-<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport" id="metaViewport"/>
 <title>김의현 — 사업개발 포트폴리오 v5.5.0</title>
 <link as="style" crossorigin="" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" rel="stylesheet"/>
 <style>
@@ -1148,6 +1148,24 @@ section, .work-block, .promise {
   .kpi-num{ font-size:38px !important; }
   .section-title{ font-size:26px !important; }
 }
+
+/* ================================================================
+   PC 버전으로 보기 토글 (모바일 전용 floating 버튼)
+   - body.show-pcview 클래스는 load 시 1회만 부여 → viewport 변경에도 유지
+   - 데스크톱(≥901px)·PDF(1280px 캡처)·print 에서는 노출 안 됨 → 불변
+   ================================================================ */
+#pcViewToggle{
+  display:none;
+  position:fixed; right:14px; bottom:16px; z-index:9999;
+  padding:11px 18px; border:none; border-radius:999px;
+  background:#16181d; color:#fff; font-size:13px; font-weight:600;
+  font-family:inherit; line-height:1; letter-spacing:-0.01em;
+  box-shadow:0 6px 18px rgba(0,0,0,0.30); cursor:pointer;
+  -webkit-tap-highlight-color:transparent;
+}
+#pcViewToggle:active{ transform:translateY(1px); }
+body.show-pcview #pcViewToggle{ display:inline-block; }
+@media print{ #pcViewToggle{ display:none !important; } }
 </style>
 </head>
 <body>
@@ -1579,7 +1597,7 @@ section, .work-block, .promise {
 </section>
 <!-- ===== 클로징 ===== -->
 <section class="closing">
-<div class="quote">기획만 하지 않고, 실행했습니다.<br/>제안만 하지 않고, 계약을 만들었습니다.<br/>운영만 하지 않고, 조직을 키웠습니다.</div>
+<div class="quote">기획만 하지 않고, 실행했습니다.<br/>제안만 하지 않고, 계약을 만들었습니다.<br/>기술만 말하지 않고, 사업으로 연결했습니다.</div>
 <p>김의현 · AI Business Development</p>
 </section>
 </main>
@@ -1713,6 +1731,37 @@ const sections = Array.from(document.querySelectorAll('section[id]'));
   // KPI 섹션 관찰
   const kpiSection = document.querySelector('.kpis');
   if (kpiSection) observer.observe(kpiSection);
+})();
+</script>
+<!-- ========== PC 버전으로 보기 토글 (모바일 전용) ========== -->
+<button id="pcViewToggle" type="button" aria-pressed="false">PC 버전으로 보기</button>
+<script>
+(function(){
+  var meta = document.getElementById('metaViewport');
+  var btn  = document.getElementById('pcViewToggle');
+  if(!meta || !btn) return;
+
+  var MOBILE  = 'width=device-width, initial-scale=1.0';
+  var DESKTOP = 'width=1280';
+
+  // load 시점(viewport=device-width)에 1회만 모바일 여부 판정 → 버튼 노출 고정
+  var isMobile = window.matchMedia('(max-width: 900px)').matches;
+  if(!isMobile) return;            // 데스크톱은 버튼 자체를 띄우지 않음
+  document.body.classList.add('show-pcview');
+
+  function setMode(pc){
+    meta.setAttribute('content', pc ? DESKTOP : MOBILE);
+    btn.textContent = pc ? '모바일로 보기' : 'PC 버전으로 보기';
+    btn.setAttribute('aria-pressed', pc ? 'true' : 'false');
+    try{ localStorage.setItem('pcView', pc ? '1' : '0'); }catch(e){}
+  }
+
+  btn.addEventListener('click', function(){
+    setMode(btn.getAttribute('aria-pressed') !== 'true');
+    window.scrollTo(0, 0);
+  });
+
+  try{ if(localStorage.getItem('pcView') === '1') setMode(true); }catch(e){}
 })();
 </script>
 </body>
